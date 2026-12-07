@@ -1,0 +1,47 @@
+# Profiling workflow template. Copy to .github/workflows/ on a scratch branch
+# (and set the branch name below) to run it; see maint/winprof/README.md.
+name: winprof
+on:
+  push:
+    branches: [winprof]
+permissions:
+  contents: read
+jobs:
+  prof:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      ASYNC_TEST_TIMEOUT: "25"
+      TORNADO_EXTENSION: "1"
+      PYTHONPATH: ${{ github.workspace }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install
+        run: |
+          python -m pip install setuptools twisted hypothesis "pycares<5"
+          python -m pip install pycurl || true
+          python setup.py build_ext --inplace
+      - name: Bench (default loop)
+        run: python maint/winprof/bench.py
+      - name: Tests (default loop)
+        continue-on-error: true
+        run: python maint/winprof/time_tests.py 2>&1 | tail -120
+      - name: Close timing
+        continue-on-error: true
+        run: python maint/winprof/close_timing.py 2>&1 | tail -40
+      - name: Close timing with timeBeginPeriod
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        run: python maint/winprof/close_timing.py --tbp 2>&1 | tail -40
